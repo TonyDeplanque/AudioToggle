@@ -2,3 +2,5 @@ AudioToggle.exe
 AudioToggleTest.exe
 dist/
 *.log
+.claude/settings.local.json
+_skill-a-installer/
