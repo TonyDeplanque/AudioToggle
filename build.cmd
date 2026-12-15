@@ -8,7 +8,7 @@ set "ICON="
 if exist "%~dp0AudioToggle.ico" set ICON=/win32icon:"%~dp0AudioToggle.ico"
 
 "%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 %ICON% ^
-  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Security.dll ^
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll ^
   /out:"%~dp0AudioToggle.exe" "%~dp0AudioToggle.cs"
 if errorlevel 1 (
   echo.

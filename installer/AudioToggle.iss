@@ -149,7 +149,7 @@ begin
   else if CurUninstallStep = usPostUninstall then
   begin
     if DirExists(ExpandConstant('{userappdata}\AudioToggle')) then
-      if SuppressibleMsgBox('Supprimer aussi les réglages d''AudioToggle (choix des périphériques, jeton GitHub) ?',
+      if SuppressibleMsgBox('Supprimer aussi les réglages d''AudioToggle (choix des périphériques) ?',
            mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
         DelTree(ExpandConstant('{userappdata}\AudioToggle'), True, True, True);
   end;

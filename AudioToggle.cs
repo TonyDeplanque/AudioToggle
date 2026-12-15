@@ -25,8 +25,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("AudioToggle")]
 [assembly: System.Reflection.AssemblyDescription("Bascule en un clic entre haut-parleurs et casque")]
 [assembly: System.Reflection.AssemblyProduct("AudioToggle")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.2.0")]
 
 namespace AudioToggle
 {
@@ -285,30 +285,6 @@ namespace AudioToggle
         public bool ShowTaskbarButton = true;
         public bool AutoCheckUpdates = true;
         public string SkippedVersion = "";
-        // Jeton GitHub chiffré avec le compte Windows (DPAPI) : illisible sur un autre PC ou un autre compte
-        public string UpdateTokenProtected = "";
-
-        static readonly byte[] TokenEntropy = Encoding.UTF8.GetBytes("AudioToggle.GitHubToken");
-
-        public string UpdateToken
-        {
-            get
-            {
-                if (UpdateTokenProtected == "") return "";
-                try
-                {
-                    byte[] data = ProtectedData.Unprotect(Convert.FromBase64String(UpdateTokenProtected), TokenEntropy, DataProtectionScope.CurrentUser);
-                    return Encoding.UTF8.GetString(data);
-                }
-                catch { return ""; }
-            }
-            set
-            {
-                string v = (value ?? "").Trim();
-                UpdateTokenProtected = v == "" ? ""
-                    : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(v), TokenEntropy, DataProtectionScope.CurrentUser));
-            }
-        }
 
         public static string FolderPath
         {
@@ -348,7 +324,6 @@ namespace AudioToggle
                         case "ShowTaskbarButton": c.ShowTaskbarButton = v != "0"; break;
                         case "AutoCheckUpdates": c.AutoCheckUpdates = v != "0"; break;
                         case "SkippedVersion": c.SkippedVersion = v; break;
-                        case "UpdateToken": c.UpdateTokenProtected = v; break;
                     }
                 }
             }
@@ -370,7 +345,6 @@ namespace AudioToggle
                 "ShowTaskbarButton=" + (ShowTaskbarButton ? "1" : "0"),
                 "AutoCheckUpdates=" + (AutoCheckUpdates ? "1" : "0"),
                 "SkippedVersion=" + SkippedVersion,
-                "UpdateToken=" + UpdateTokenProtected,
             }, Encoding.UTF8);
         }
     }
@@ -865,7 +839,10 @@ namespace AudioToggle
             miUpdates.DropDownItems.Add(new ToolStripMenuItem("Rechercher une mise à jour", null, delegate { CheckForUpdates(true); }));
             miAutoUpdate = new ToolStripMenuItem("Vérifier automatiquement", null, delegate { ToggleAutoUpdate(); });
             miUpdates.DropDownItems.Add(miAutoUpdate);
-            miUpdates.DropDownItems.Add(new ToolStripMenuItem("Jeton GitHub…", null, delegate { ShowTokenForm(); }));
+            miUpdates.DropDownItems.Add(new ToolStripMenuItem("Page du projet sur GitHub", null, delegate
+            {
+                try { Process.Start(Updater.RepoUrl); } catch { }
+            }));
             menu.Items.Add(miUpdates);
             menu.Items.Add(new ToolStripMenuItem("Quitter", null, delegate { ExitThread(); }));
             menu.Opening += delegate { UpdateMenu(); };
@@ -928,19 +905,12 @@ namespace AudioToggle
         readonly ToolStripMenuItem miAutoUpdate;
         SynchronizationContext ui;
         DateTime lastAutoCheck = DateTime.MinValue;
-        bool checking, installing, tokenWarned;
+        bool checking, installing;
         UpdatePromptForm openPrompt;
-        TokenForm openTokenForm;
 
         void CheckForUpdates(bool manual)
         {
             if (checking || installing || openPrompt != null) return;
-            string token = cfg.UpdateToken;
-            if (token == "")
-            {
-                if (manual) ShowTokenForm();
-                return;
-            }
             if (!manual) lastAutoCheck = DateTime.Now;
             checking = true;
             if (manual) SwitchPopup.ShowMessage("AudioToggle", "Recherche d'une mise à jour…", null, 2500);
@@ -949,7 +919,7 @@ namespace AudioToggle
             {
                 ReleaseInfo r = null;
                 Exception error = null;
-                try { r = Updater.GetLatest(token); }
+                try { r = Updater.GetLatest(); }
                 catch (Exception ex) { error = ex; }
                 ui.Post(delegate
                 {
@@ -965,15 +935,8 @@ namespace AudioToggle
             if (error != null)
             {
                 Updater.Log("Vérification " + (manual ? "manuelle" : "auto") + " : erreur — " + error.Message);
-                var ue = error as UpdateException;
-                bool tokenProblem = ue != null && ue.TokenProblem;
-                // En automatique, on ne dérange que pour un problème de jeton, et une seule fois
-                if (manual || (tokenProblem && !tokenWarned))
-                {
-                    if (tokenProblem) tokenWarned = true;
-                    Notify("Vérification des mises à jour impossible. " + error.Message
-                        + (tokenProblem ? " Clic droit sur l'icône > Mises à jour > Jeton GitHub…" : ""), ToolTipIcon.Warning);
-                }
+                // En automatique (PC hors ligne…), on ne dérange pas : nouvel essai au prochain passage
+                if (manual) Notify("Vérification des mises à jour impossible. " + error.Message, ToolTipIcon.Warning);
                 return;
             }
 
@@ -1013,14 +976,13 @@ namespace AudioToggle
         {
             if (installing) return;
             installing = true;
-            string token = cfg.UpdateToken;
             SwitchPopup.ShowMessage("Mise à jour", "Téléchargement de la version " + Updater.Display(r.Version) + "…", null, 120000);
 
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string path = null;
                 Exception error = null;
-                try { path = Updater.Download(r, token); }
+                try { path = Updater.Download(r); }
                 catch (Exception ex) { error = ex; }
                 ui.Post(delegate
                 {
@@ -1042,24 +1004,6 @@ namespace AudioToggle
                     Notify("La mise à jour n'a pas pu être installée : " + error.Message, ToolTipIcon.Error);
                 }, null);
             });
-        }
-
-        void ShowTokenForm()
-        {
-            if (openTokenForm != null)
-            {
-                openTokenForm.Activate();
-                return;
-            }
-            try
-            {
-                using (openTokenForm = new TokenForm(cfg))
-                {
-                    openTokenForm.ShowDialog();
-                }
-            }
-            finally { openTokenForm = null; }
-            tokenWarned = false;
         }
 
         void ToggleAutoUpdate()
@@ -1881,7 +1825,7 @@ namespace AudioToggle
     }
 
     // =====================================================================
-    //  Mises à jour (releases GitHub du dépôt privé, lues avec un jeton)
+    //  Mises à jour (releases du dépôt public GitHub, sans compte ni jeton)
     // =====================================================================
 
     class ReleaseInfo
@@ -1898,15 +1842,13 @@ namespace AudioToggle
 
     class UpdateException : Exception
     {
-        public readonly bool TokenProblem;
-        public UpdateException(string message, bool tokenProblem) : base(message) { TokenProblem = tokenProblem; }
+        public UpdateException(string message) : base(message) { }
     }
 
     static class Updater
     {
         public const string Owner = "TonyDeplanque";
         public const string Repo = "AudioToggle";
-        public const string TokenPageUrl = "https://github.com/settings/personal-access-tokens/new";
         const string ApiBase = "https://api.github.com/repos/" + Owner + "/" + Repo;
         const string AssetPrefix = "AudioToggle-Setup";
 
@@ -1940,7 +1882,7 @@ namespace AudioToggle
             return Version.TryParse(t, out v) ? Normalize(v) : null;
         }
 
-        // ---- Journal (%APPDATA%\AudioToggle\update.log), sans jamais y écrire le jeton ----
+        // ---- Journal (%APPDATA%\AudioToggle\update.log) ----
 
         static readonly object logLock = new object();
 
@@ -1962,7 +1904,7 @@ namespace AudioToggle
 
         // ---- Requêtes HTTP ----
 
-        static HttpWebRequest Create(string url, string token, string accept)
+        static HttpWebRequest Create(string url, string accept)
         {
             // TLS 1.2 obligatoire pour GitHub (pas activé par défaut pour une app .NET 4.0)
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
@@ -1970,7 +1912,6 @@ namespace AudioToggle
             req.UserAgent = "AudioToggle/" + Display(CurrentVersion);
             req.Accept = accept;
             req.Headers["X-GitHub-Api-Version"] = "2022-11-28";
-            if (!string.IsNullOrEmpty(token)) req.Headers[HttpRequestHeader.Authorization] = "Bearer " + token;
             req.Timeout = 20000;
             req.ReadWriteTimeout = 60000;
             return req;
@@ -1982,9 +1923,9 @@ namespace AudioToggle
             return r == null ? 0 : (int)r.StatusCode;
         }
 
-        static string GetJson(string url, string token)
+        static string GetJson(string url)
         {
-            HttpWebRequest req = Create(url, token, "application/vnd.github+json");
+            HttpWebRequest req = Create(url, "application/vnd.github+json");
             using (var resp = (HttpWebResponse)req.GetResponse())
             using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 return sr.ReadToEnd();
@@ -1993,15 +1934,13 @@ namespace AudioToggle
         static Exception Translate(WebException ex)
         {
             int status = StatusOf(ex);
-            if (status == 401)
-                return new UpdateException("GitHub refuse le jeton : il a sans doute expiré ou été mal copié.", true);
-            if (status == 403)
-                return new UpdateException("GitHub refuse l'accès : le jeton n'a pas le droit de lire le dépôt (permission « Contents » en lecture).", true);
+            if (status == 403 || status == 429)
+                return new UpdateException("GitHub limite le nombre de vérifications : réessaie dans une heure.");
             if (status == 404)
-                return new UpdateException("Le jeton n'a pas accès au dépôt " + Owner + "/" + Repo + ".", true);
+                return new UpdateException("Le dépôt " + Owner + "/" + Repo + " est introuvable sur GitHub (renommé ou redevenu privé ?).");
             if (status != 0)
-                return new UpdateException("GitHub a répondu avec une erreur (" + status + ").", false);
-            return new UpdateException("Impossible de joindre GitHub : " + ex.Message, false);
+                return new UpdateException("GitHub a répondu avec une erreur (" + status + ").");
+            return new UpdateException("Impossible de joindre GitHub : " + ex.Message);
         }
 
         static string Str(Dictionary<string, object> d, string key)
@@ -2011,21 +1950,21 @@ namespace AudioToggle
         }
 
         /// <summary>Dernière version publiée, ou null s'il n'y en a encore aucune. Lève UpdateException.</summary>
-        public static ReleaseInfo GetLatest(string token)
+        public static ReleaseInfo GetLatest()
         {
             string json;
-            try { json = GetJson(ApiBase + "/releases/latest", token); }
+            try { json = GetJson(ApiBase + "/releases/latest"); }
             catch (WebException ex)
             {
                 if (StatusOf(ex) != 404) throw Translate(ex);
-                // 404 : soit aucune release, soit pas d'accès au dépôt. On distingue les deux.
-                try { GetJson(ApiBase, token); }
+                // 404 : soit aucune release, soit dépôt introuvable. On distingue les deux.
+                try { GetJson(ApiBase); }
                 catch (WebException ex2) { throw Translate(ex2); }
                 return null;
             }
 
             var root = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
-            if (root == null) throw new UpdateException("Réponse de GitHub illisible.", false);
+            if (root == null) throw new UpdateException("Réponse de GitHub illisible.");
 
             var r = new ReleaseInfo
             {
@@ -2034,7 +1973,7 @@ namespace AudioToggle
                 PageUrl = Str(root, "html_url") ?? RepoUrl + "/releases",
             };
             r.Version = ParseTag(r.Tag);
-            if (r.Version == null) throw new UpdateException("La dernière release (« " + r.Tag + " ») n'a pas un numéro de version valide.", false);
+            if (r.Version == null) throw new UpdateException("La dernière release (« " + r.Tag + " ») n'a pas un numéro de version valide.");
 
             object assets;
             if (root.TryGetValue("assets", out assets) && assets is object[])
@@ -2059,10 +1998,10 @@ namespace AudioToggle
         }
 
         /// <summary>Télécharge l'installateur dans %TEMP% et vérifie son empreinte. Renvoie son chemin.</summary>
-        public static string Download(ReleaseInfo r, string token)
+        public static string Download(ReleaseInfo r)
         {
             if (r.AssetUrl == null)
-                throw new UpdateException("La version " + Display(r.Version) + " ne contient pas d'installateur.", false);
+                throw new UpdateException("La version " + Display(r.Version) + " ne contient pas d'installateur.");
 
             string folder = Path.Combine(Path.GetTempPath(), "AudioToggle-Update");
             Directory.CreateDirectory(folder);
@@ -2070,21 +2009,8 @@ namespace AudioToggle
 
             try
             {
-                // Le fichier d'un dépôt privé : l'API répond par une redirection vers une adresse
-                // de téléchargement temporaire, qu'on suit sans renvoyer le jeton.
-                HttpWebRequest req = Create(r.AssetUrl, token, "application/octet-stream");
-                req.AllowAutoRedirect = false;
-                var resp = (HttpWebResponse)req.GetResponse();
-                int code = (int)resp.StatusCode;
-                if (code >= 300 && code < 400)
-                {
-                    string location = resp.Headers["Location"];
-                    resp.Close();
-                    if (location == null || !location.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                        throw new UpdateException("Adresse de téléchargement inattendue.", false);
-                    resp = (HttpWebResponse)Create(location, null, "application/octet-stream").GetResponse();
-                }
-
+                // L'API répond par une redirection vers l'adresse de téléchargement, suivie automatiquement
+                var resp = (HttpWebResponse)Create(r.AssetUrl, "application/octet-stream").GetResponse();
                 using (resp)
                 using (Stream input = resp.GetResponseStream())
                 using (FileStream output = File.Create(path))
@@ -2103,9 +2029,9 @@ namespace AudioToggle
                     string hash = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
 
                     if (r.AssetSize > 0 && total != r.AssetSize)
-                        throw new UpdateException("Le téléchargement est incomplet.", false);
+                        throw new UpdateException("Le téléchargement est incomplet.");
                     if (r.Sha256 != null && hash != r.Sha256)
-                        throw new UpdateException("Le fichier téléchargé est abîmé (empreinte différente).", false);
+                        throw new UpdateException("Le fichier téléchargé est abîmé (empreinte différente).");
                     Log("Téléchargé " + r.AssetName + " (" + total + " octets, sha256 " + hash + (r.Sha256 != null ? ", vérifiée" : ", non fournie par GitHub") + ")");
                 }
                 return path;
@@ -2219,168 +2145,6 @@ namespace AudioToggle
         }
     }
 
-    // Fenêtre de saisie du jeton GitHub
-    class TokenForm : Form
-    {
-        readonly Config cfg;
-        readonly TextBox txt = new TextBox();
-        readonly Label status = new Label();
-        readonly Button test = new Button();
-        readonly Button remove = new Button();
-
-        public TokenForm(Config cfg)
-        {
-            this.cfg = cfg;
-            Text = "AudioToggle — jeton GitHub pour les mises à jour";
-            Font = SystemFonts.MessageBoxFont;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            TopMost = true;
-            try { Icon = IconFactory.MakeAppIcon(32); } catch { }
-
-            float scale;
-            using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f;
-            int width = (int)(440 * scale);
-            int gap = (int)(10 * scale);
-
-            var root = new TableLayoutPanel
-            {
-                ColumnCount = 1,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding((int)(16 * scale), (int)(14 * scale), (int)(16 * scale), (int)(12 * scale)),
-            };
-
-            root.Controls.Add(new Label
-            {
-                Text = "Le dépôt GitHub d'AudioToggle est privé : pour voir s'il existe une nouvelle version, "
-                    + "l'app a besoin d'un « jeton » GitHub en lecture seule. Il reste sur ce PC, chiffré avec ton compte Windows.",
-                AutoSize = true,
-                MaximumSize = new Size(width, 0),
-                Margin = new Padding(0, 0, 0, gap),
-            });
-            root.Controls.Add(new Label
-            {
-                Text = "1. Clique sur le lien ci-dessous (connecte-toi à GitHub si besoin).\n"
-                    + "2. Token name : AudioToggle. Expiration : la plus longue proposée.\n"
-                    + "3. Repository access : « Only select repositories », puis choisis " + Updater.Repo + ".\n"
-                    + "4. Permissions : ajoute « Contents » et laisse « Read-only ».\n"
-                    + "5. Clique sur « Generate token », copie le jeton et colle-le ici.",
-                AutoSize = true,
-                MaximumSize = new Size(width, 0),
-                Margin = new Padding(0, 0, 0, gap / 2),
-            });
-
-            var link = new LinkLabel { Text = "Créer un jeton sur GitHub", AutoSize = true, Margin = new Padding(0, 0, 0, gap) };
-            link.LinkClicked += delegate
-            {
-                try { Process.Start(Updater.TokenPageUrl); } catch { }
-            };
-            root.Controls.Add(link);
-
-            root.Controls.Add(new Label { Text = "Jeton :", AutoSize = true, Margin = new Padding(0, 0, 0, 3) });
-            txt.Width = width;
-            txt.UseSystemPasswordChar = true;
-            txt.Margin = new Padding(0, 0, 0, gap / 2);
-            root.Controls.Add(txt);
-
-            status.AutoSize = true;
-            status.MaximumSize = new Size(width, 0);
-            status.Margin = new Padding(0, 0, 0, 0);
-            status.Text = cfg.UpdateToken != "" ? "Un jeton est déjà enregistré. Colle un nouveau jeton pour le remplacer." : "Aucun jeton enregistré pour l'instant.";
-            root.Controls.Add(status);
-
-            var buttons = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.RightToLeft,
-                WrapContents = false,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Anchor = AnchorStyles.Right,
-                Margin = new Padding(0, gap * 2, 0, 0),
-            };
-            var minButton = new Size((int)(90 * scale), 0);
-            var close = new Button { Text = "Fermer", AutoSize = true, MinimumSize = minButton, DialogResult = DialogResult.Cancel };
-            test.Text = "Tester et enregistrer";
-            test.AutoSize = true;
-            test.MinimumSize = minButton;
-            test.Click += OnTest;
-            remove.Text = "Supprimer le jeton";
-            remove.AutoSize = true;
-            remove.MinimumSize = minButton;
-            remove.Enabled = cfg.UpdateToken != "";
-            remove.Click += delegate
-            {
-                cfg.UpdateToken = "";
-                try { cfg.Save(); } catch { }
-                remove.Enabled = false;
-                status.Text = "Jeton supprimé : AudioToggle ne vérifiera plus les mises à jour.";
-            };
-            buttons.Controls.Add(close);
-            buttons.Controls.Add(test);
-            buttons.Controls.Add(remove);
-            root.Controls.Add(buttons);
-
-            Controls.Add(root);
-            AcceptButton = test;
-            CancelButton = close;
-        }
-
-        void OnTest(object sender, EventArgs e)
-        {
-            string token = txt.Text.Trim();
-            if (token == "")
-            {
-                status.Text = "Colle d'abord le jeton dans la case.";
-                return;
-            }
-            test.Enabled = false;
-            txt.Enabled = false;
-            status.Text = "Test du jeton auprès de GitHub…";
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string message;
-                bool ok;
-                try
-                {
-                    ReleaseInfo r = Updater.GetLatest(token);
-                    ok = true;
-                    message = "Jeton valide et enregistré. " + (r == null
-                        ? "Aucune version n'est encore publiée sur GitHub."
-                        : "Dernière version publiée : " + Updater.Display(r.Version) + " (tu as la " + Updater.Display(Updater.CurrentVersion) + ").");
-                }
-                catch (Exception ex)
-                {
-                    ok = false;
-                    message = ex.Message;
-                }
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        test.Enabled = true;
-                        txt.Enabled = true;
-                        if (ok)
-                        {
-                            cfg.UpdateToken = token;
-                            try { cfg.Save(); }
-                            catch (Exception ex) { message = "Impossible d'enregistrer le jeton : " + ex.Message; }
-                            txt.Text = "";
-                            remove.Enabled = cfg.UpdateToken != "";
-                        }
-                        Updater.Log("Test du jeton : " + (ok ? "OK" : "échec") + " — " + message);
-                        status.Text = message;
-                    });
-                }
-                catch (InvalidOperationException) { }   // fenêtre fermée entre-temps
-            });
-        }
-    }
-
     // =====================================================================
     //  Point d'entrée
     // =====================================================================
@@ -2486,12 +2250,11 @@ namespace AudioToggle
                     return true;
 
                 case "--check-update":
-                    // Interroge GitHub avec le jeton enregistré (s'il y en a un) et affiche le résultat
+                    // Interroge GitHub et affiche la dernière release
                     Console.WriteLine("Version installée : " + Updater.Display(Updater.CurrentVersion));
-                    Console.WriteLine("Jeton enregistré : " + (Config.Load().UpdateToken != "" ? "oui" : "non"));
                     try
                     {
-                        ReleaseInfo r = Updater.GetLatest(Config.Load().UpdateToken);
+                        ReleaseInfo r = Updater.GetLatest();
                         if (r == null) Console.WriteLine("Aucune release publiée.");
                         else Console.WriteLine("Dernière release : {0} ({1}) asset={2} taille={3} sha256={4}",
                             Updater.Display(r.Version), r.Tag, r.AssetName, r.AssetSize, r.Sha256 ?? "-");

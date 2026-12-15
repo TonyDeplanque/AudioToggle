@@ -21,14 +21,6 @@ Pas besoin de droits administrateur : l'app s'installe dans
 L'installateur n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur ».
 Cliquer sur *Informations complémentaires*, puis *Exécuter quand même*.
 
-### Mises à jour (dépôt privé)
-
-Le dépôt est privé, donc l'app a besoin d'un jeton GitHub en lecture seule pour voir les
-nouvelles versions. Clic droit sur l'icône > *Mises à jour* > *Jeton GitHub…* : la fenêtre
-explique comment le créer (*fine-grained token*, dépôt AudioToggle uniquement,
-permission *Contents* en *Read-only*). Le jeton est chiffré avec le compte Windows
-dans `%APPDATA%\AudioToggle\config.ini`.
-
 ## Compiler
 
 Rien à installer : `build.cmd` utilise le compilateur C# fourni avec Windows
