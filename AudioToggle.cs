@@ -25,8 +25,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("AudioToggle")]
 [assembly: System.Reflection.AssemblyDescription("Bascule en un clic entre haut-parleurs et casque")]
 [assembly: System.Reflection.AssemblyProduct("AudioToggle")]
-[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.3.0")]
 
 namespace AudioToggle
 {
