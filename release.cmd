@@ -1,12 +1,12 @@
 @echo off
 rem Publie une nouvelle version d'AudioToggle.
 rem
-rem   1. Change le numéro dans AudioToggle.cs : AssemblyVersion et AssemblyFileVersion (ex. 1.0.1.0)
+rem   1. Change le numero dans src\AssemblyInfo.cs : AssemblyVersion (ex. 1.0.4.0)
 rem   2. Enregistre les changements dans git (commit)
 rem   3. Lance :  release.cmd "Ce qui change dans cette version"
 rem
 rem GitHub fabrique ensuite l'installateur et publie la release (voir .github\workflows\release.yml).
-rem Les AudioToggle installés la proposeront dans les 24 h (ou tout de suite via le menu Mises à jour).
+rem Les AudioToggle installes la proposeront dans les 24 h (ou tout de suite via le menu Mises a jour).
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
@@ -16,9 +16,9 @@ if "%~1"=="" (
   exit /b 1
 )
 
-for /f %%v in ('powershell -NoProfile -Command "(Select-String -Path AudioToggle.cs -Pattern 'AssemblyVersion..(\d+\.\d+\.\d+)').Matches[0].Groups[1].Value"') do set "VERSION=%%v"
+for /f %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-version.ps1') do set "VERSION=%%v"
 if "%VERSION%"=="" (
-  echo Version introuvable dans AudioToggle.cs.
+  echo Version introuvable dans src\AssemblyInfo.cs.
   exit /b 1
 )
 
@@ -28,15 +28,27 @@ if errorlevel 1 (
   exit /b 1
 )
 
-git rev-parse -q --verify "refs/tags/v%VERSION%" >nul
-if not errorlevel 1 (
-  echo La version %VERSION% existe deja : augmente le numero dans AudioToggle.cs.
+rem La version est-elle deja publiee ? On regarde sur GitHub : un tag reste en local apres
+rem un envoi rate ne compte pas (il sera remplace plus bas).
+git ls-remote --exit-code --tags origin "refs/tags/v%VERSION%" >nul
+if %errorlevel%==0 (
+  echo La version %VERSION% existe deja sur GitHub : augmente le numero dans src\AssemblyInfo.cs.
+  exit /b 1
+)
+if not %errorlevel%==2 (
+  echo Impossible de joindre GitHub : verifie la connexion, puis relance.
   exit /b 1
 )
 
-git tag -a "v%VERSION%" -m "%~1" || exit /b 1
+rem Le code d'abord : si cet envoi echoue, aucune version n'est encore creee.
 git push origin HEAD || exit /b 1
-git push origin "v%VERSION%" || exit /b 1
+git tag -f -a "v%VERSION%" -m "%~1" >nul || exit /b 1
+git push origin "v%VERSION%"
+if errorlevel 1 (
+  git tag -d "v%VERSION%" >nul
+  echo L'envoi de la version a echoue : rien n'est publie. Relance release.cmd.
+  exit /b 1
+)
 
 echo.
 echo Version %VERSION% envoyee. GitHub fabrique l'installateur (1 a 2 minutes) :

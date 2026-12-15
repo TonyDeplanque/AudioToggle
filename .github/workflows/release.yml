@@ -1,6 +1,9 @@
 # Publie une nouvelle version d'AudioToggle quand on envoie un tag « vX.Y.Z » sur GitHub
 # (voir release.cmd) : compile l'app, fabrique l'installateur avec Inno Setup,
 # puis crée la release GitHub avec l'installateur en pièce jointe.
+#
+# Le nom du tag est lu dans $env:GITHUB_REF_NAME plutôt qu'inséré dans les scripts par une
+# expression GitHub : un nom de tag ne peut ainsi jamais devenir du code.
 name: Release
 
 on:
@@ -19,12 +22,9 @@ jobs:
       - name: Vérifier que le tag correspond à la version du code
         shell: pwsh
         run: |
-          $m = Select-String -Path AudioToggle.cs -Pattern 'AssemblyVersion\("(\d+)\.(\d+)\.(\d+)'
-          if (-not $m) { throw "AssemblyVersion introuvable dans AudioToggle.cs" }
-          $g = $m.Matches[0].Groups
-          $version = "$($g[1].Value).$($g[2].Value).$($g[3].Value)"
-          if ("v$version" -ne "${{ github.ref_name }}") {
-            throw "Le tag ${{ github.ref_name }} ne correspond pas à la version du code ($version)"
+          $version = & ./tools/get-version.ps1
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Le tag $env:GITHUB_REF_NAME ne correspond pas à la version du code ($version)"
           }
           "VERSION=$version" >> $env:GITHUB_ENV
 
@@ -35,13 +35,17 @@ jobs:
       - name: Fabriquer l'installateur
         shell: pwsh
         run: |
-          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
-            Where-Object { Test-Path $_ } | Select-Object -First 1
+          function Find-Iscc {
+            Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          $iscc = Find-Iscc
           if (-not $iscc) {
             choco install innosetup -y --no-progress | Out-Null
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            $iscc = Find-Iscc
           }
-          & $iscc /Q installer\AudioToggle.iss
+          if (-not $iscc) { throw "Inno Setup (ISCC.exe) introuvable, même après son installation par choco" }
+          & $iscc /Q "/DAppVersion=$env:VERSION" installer\AudioToggle.iss
           if ($LASTEXITCODE -ne 0) { throw "La fabrication de l'installateur a échoué" }
 
       - name: Publier la release
@@ -50,6 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # checkout transforme le tag annoté en tag simple : on le récupère tel quel pour avoir son message
-          git fetch --force --depth=1 origin "+refs/tags/${{ github.ref_name }}:refs/tags/${{ github.ref_name }}"
-          gh release create "${{ github.ref_name }}" "dist\AudioToggle-Setup-$env:VERSION.exe" `
+          git fetch --force --depth=1 origin "+refs/tags/${env:GITHUB_REF_NAME}:refs/tags/${env:GITHUB_REF_NAME}"
+          # Nom de l'installateur : miroir de src\AppInfo.cs (InstallerPrefix) et de installer\AudioToggle.iss
+          gh release create $env:GITHUB_REF_NAME "dist\AudioToggle-Setup-$env:VERSION.exe" `
             --title "AudioToggle $env:VERSION" --notes-from-tag

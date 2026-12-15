@@ -1,6 +1,6 @@
 ---
 name: publier-mise-a-jour
-description: Publie une nouvelle version (mise à jour) d'AudioToggle sur GitHub — choix du numéro de version, mise à jour d'AssemblyVersion dans AudioToggle.cs, commit, tag via release.cmd, suivi du workflow GitHub Actions qui fabrique l'installateur, vérification de la release. Utilise ce skill dès que l'utilisateur veut sortir, publier, livrer ou « pousser » une nouvelle version / maj / mise à jour / release d'AudioToggle (« fais une nouvelle maj », « publie la 1.0.4 », « envoie ça aux PC installés », « sors une version avec ce correctif »), y compris juste après avoir modifié le code et qu'il veut que les AudioToggle installés le reçoivent.
+description: Publie une nouvelle version (mise à jour) d'AudioToggle sur GitHub — choix du numéro de version, mise à jour d'AssemblyVersion dans src\AssemblyInfo.cs, commit, tag via release.cmd, suivi du workflow GitHub Actions qui fabrique l'installateur, vérification de la release. Utilise ce skill dès que l'utilisateur veut sortir, publier, livrer ou « pousser » une nouvelle version / maj / mise à jour / release d'AudioToggle (« fais une nouvelle maj », « publie la 1.0.4 », « envoie ça aux PC installés », « sors une version avec ce correctif »), y compris juste après avoir modifié le code et qu'il veut que les AudioToggle installés le reçoivent.
 ---
 
 # Publier une mise à jour d'AudioToggle
@@ -11,9 +11,9 @@ son numéro est plus grand que le sien. Publier une version, c'est donc envoyer 
 le workflow `.github/workflows/release.yml` compile l'app, fabrique l'installateur Inno Setup
 (`installer/AudioToggle.iss`) et crée la release avec `AudioToggle-Setup-X.Y.Z.exe`.
 
-Le numéro de version n'existe qu'à un seul endroit : `AssemblyVersion` / `AssemblyFileVersion`
-dans `AudioToggle.cs`. L'installateur le lit dans l'exe, et le workflow refuse un tag qui ne
-correspond pas.
+Le numéro de version n'existe qu'à un seul endroit : `AssemblyVersion` dans
+`src\AssemblyInfo.cs`. `tools\get-version.ps1` le lit pour `release.cmd` et le workflow, qui
+refuse un tag qui ne correspond pas.
 
 L'utilisateur parle français et n'est pas développeur : explique chaque étape en mots simples,
 sans jargon (dis « version », « mise à jour », « enregistrer les changements » plutôt que
@@ -56,7 +56,12 @@ git config user.email                                # doit finir par @users.nor
 ```
 
 Si la compilation échoue, corrige d'abord (ou explique le problème) : le workflow échouerait de
-la même façon. `AudioToggle.exe` et `dist/` sont ignorés par git, ne les ajoute pas.
+la même façon. `AudioToggle.exe`, `AudioToggleTest.exe` et `dist/` sont ignorés par git, ne les
+ajoute pas.
+
+Ne lance jamais `AudioToggle.exe` sans argument pour tester : s'il tourne déjà sur le PC, ça
+bascule la sortie audio de l'utilisateur. Pour vérifier, utilise la version de test
+(`build.cmd test`, puis par exemple `AudioToggleTest.exe --list` ou `--check-update`).
 
 ### 3. Choisir le numéro et le texte des nouveautés
 
@@ -77,19 +82,24 @@ Montre le numéro et le texte, et attends son accord (voir plus haut).
 
 ### 4. Appliquer le numéro et enregistrer
 
-Remplace les deux lignes dans `AudioToggle.cs` (quatre nombres, le dernier toujours 0) :
+Remplace la ligne dans `src\AssemblyInfo.cs` (quatre nombres, le dernier toujours 0) :
 
 ```csharp
 [assembly: System.Reflection.AssemblyVersion("X.Y.Z.0")]
-[assembly: System.Reflection.AssemblyFileVersion("X.Y.Z.0")]
 ```
 
-Recompile (`build.cmd`) pour vérifier, puis un seul commit avec tout ce qui est publié :
+Recompile (`build.cmd`) pour vérifier, puis un seul commit avec tout ce qui est publié. Le dépôt
+est **public** : n'ajoute que des fichiers que tu as identifiés.
 
 ```bash
-git add -A
+git status --short     # « ?? » = fichier nouveau, pas encore suivi
+git add -u             # fichiers déjà suivis, modifiés ou supprimés
+git add src/Nouveau.cs # chaque fichier nouveau qui fait partie du code, nommément
 git commit -m "Version X.Y.Z : <résumé court>" -m "<détails éventuels>"
 ```
+
+N'utilise pas `git add -A` : un brouillon, une capture ou un fichier de test qui traîne dans le
+dossier deviendrait public. En cas de doute sur un fichier nouveau, demande à l'utilisateur.
 
 Termine le message par la ligne d'attribution demandée par les consignes de la session en cours
 (`Co-Authored-By: …`), si elles en donnent une.
@@ -102,15 +112,28 @@ Depuis l'outil PowerShell, dans le dossier du projet :
 & .\release.cmd "Texte des nouveautés"
 ```
 
-`release.cmd` relit la version dans `AudioToggle.cs`, refuse s'il reste des modifications non
-enregistrées ou si la version existe déjà, crée le tag annoté `vX.Y.Z` (son message devient le
-texte de la release), puis envoie `main` et le tag sur GitHub.
+`release.cmd` relit la version dans `src\AssemblyInfo.cs`, refuse s'il reste des modifications
+non enregistrées ou si la version existe déjà **sur GitHub**, envoie `main`, puis crée le tag
+annoté `vX.Y.Z` (son message devient le texte de la release) et l'envoie. Si l'envoi du tag
+échoue, il le supprime en local : on peut relancer `release.cmd` tel quel.
 
 ### 6. Suivre la fabrication sur GitHub
 
+GitHub met quelques secondes à créer l'exécution du workflow. Filtre toujours sur le tag
+(`--branch vX.Y.Z`) : sans ce filtre, tu risques de suivre l'exécution de la version
+précédente, déjà réussie, et d'annoncer un succès à tort.
+
+Attends qu'elle apparaisse. Le `sleep` au premier plan est bloqué dans l'app Claude : lance
+cette boucle avec l'outil **Monitor** (ou en arrière-plan), pas directement :
+
 ```bash
-sleep 5
-id=$(gh run list --limit 1 --json databaseId --jq '.[0].databaseId')
+until gh run list --workflow release.yml --branch vX.Y.Z --limit 1 --json databaseId --jq '.[0].databaseId' | grep -q .; do sleep 3; done
+```
+
+Puis suis-la jusqu'au bout :
+
+```bash
+id=$(gh run list --workflow release.yml --branch vX.Y.Z --limit 1 --json databaseId --jq '.[0].databaseId')
 gh run watch $id --exit-status --interval 10 > /dev/null; echo "exit=$?"
 ```
 
