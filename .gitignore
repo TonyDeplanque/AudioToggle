@@ -1,0 +1,4 @@
+AudioToggle.exe
+AudioToggleTest.exe
+dist/
+*.log
