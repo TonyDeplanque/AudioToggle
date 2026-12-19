@@ -32,6 +32,7 @@ Rien à installer : `build.cmd` utilise le compilateur C# fourni avec Windows
 
 ```
 AudioToggleTest.exe --list                 sorties audio et sortie par défaut
+AudioToggleTest.exe --find "Nom"           sortie branchée qui porte ce nom
 AudioToggleTest.exe --check-update         dernière release sur GitHub
 AudioToggleTest.exe --form reglages.png    rendu de la fenêtre de réglages
 AudioToggleTest.exe --ico AudioToggle.ico  régénère l'icône de l'app

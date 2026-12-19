@@ -29,7 +29,7 @@ namespace AudioToggle
     /// Accès aux sorties audio de Windows.
     ///
     /// Règle des erreurs :
-    /// - les lectures ponctuelles (GetDefaultOutputId, GetDeviceName, IsActive) ne lèvent jamais
+    /// - les lectures ponctuelles (GetDefaultOutputId, GetDeviceName, IsActive, FindActiveOutputByName) ne lèvent jamais
     ///   d'exception : elles renvoient null ou false si Windows ne répond pas ;
     /// - GetOutputDevices et SetDefaultOutput lèvent une exception en cas d'échec, pour que
     ///   l'appelant puisse l'afficher.
@@ -127,6 +127,20 @@ namespace AudioToggle
                 int state;
                 return device.GetState(out state) == CoreAudio.S_OK && state == CoreAudio.DEVICE_STATE_ACTIVE;
             }, false);
+        }
+
+        /// <summary>
+        /// Id de la seule sortie branchée qui porte exactement ce nom, ou null (aucune, plusieurs,
+        /// ou Windows ne répond pas).
+        /// </summary>
+        public static string FindActiveOutputByName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            List<AudioDevice> devices;
+            try { devices = GetOutputDevices(); }
+            catch (Exception) { return null; }   // lecture : jamais d'exception (voir la règle)
+            List<AudioDevice> matches = devices.FindAll(d => d.Active && string.Equals(d.Name, name, StringComparison.Ordinal));
+            return matches.Count == 1 ? matches[0].Id : null;
         }
 
         /// <summary>Ouvre le périphérique et lit une information ; fallback s'il est introuvable ou en cas d'erreur.</summary>

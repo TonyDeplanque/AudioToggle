@@ -31,6 +31,7 @@ namespace AudioToggle
             switch (args[0])
             {
                 case "--list": ListDevices(); return true;
+                case "--find": FindByName(args[1]); return true;
                 case "--noop-set": ReapplyDefaults(); return true;
                 case "--icons": WriteIconPreview(args[1]); return true;
                 case "--ico": WriteAppIconFile(args[1]); return true;
@@ -54,6 +55,13 @@ namespace AudioToggle
                 string id = AudioApi.GetDefaultOutputId(role);
                 Console.WriteLine("Défaut {0}: {1}", role, id == null ? "(aucun)" : AudioApi.GetDeviceName(id));
             }
+        }
+
+        /// <summary>Id de la sortie branchée qui porte ce nom (ce que fait AudioToggle quand Windows change un identifiant).</summary>
+        static void FindByName(string name)
+        {
+            string id = AudioApi.FindActiveOutputByName(name);
+            Console.WriteLine(id ?? "(aucune, ou plusieurs)");
         }
 
         /// <summary>Réapplique pour chaque rôle la sortie DÉJÀ par défaut : vérifie IPolicyConfig sans rien changer.</summary>

@@ -38,6 +38,16 @@ namespace AudioToggle
             }
         }
 
+        public void SetId(Output output, string id)
+        {
+            switch (output)
+            {
+                case Output.Speakers: SpeakersId = id; break;
+                case Output.Headset: HeadsetId = id; break;
+                default: throw new ArgumentException("Pas de périphérique réglé pour " + output);
+            }
+        }
+
         public string NameOf(Output output)
         {
             switch (output)

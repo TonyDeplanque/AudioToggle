@@ -43,6 +43,7 @@ namespace AudioToggle
             // Le menu (un contrôle WinForms) a installé le contexte du fil de l'interface
             ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
             cfg = Config.Load();
+            RepairDevices();
             icons = CreateIcons();
 
             BuildMenu();
@@ -205,14 +206,44 @@ namespace AudioToggle
         void Toggle()
         {
             if (!cfg.IsComplete) { ShowSettings(); return; }
+            RepairDevices();   // sinon la sortie actuelle pourrait passer pour « une autre sortie »
             // Haut-parleurs -> casque ; casque (ou autre sortie) -> haut-parleurs
             Output current = OutputOf(AudioApi.GetDefaultOutputId(ERole.eConsole));
             SwitchTo(current == Output.Speakers ? Output.Headset : Output.Speakers);
         }
 
+        /// <summary>
+        /// Windows change parfois l'identifiant d'une sortie (mise à jour du pilote de la carte
+        /// graphique, écran rebranché sur un autre port…) : l'ancien disparaît ou reste
+        /// « débranché », et le même périphérique revient sous un nouvel identifiant. On le
+        /// retrouve alors par son nom et on enregistre le nouvel identifiant.
+        /// Renvoie vrai si les réglages ont changé.
+        /// </summary>
+        bool RepairDevice(Output output)
+        {
+            string id = cfg.IdOf(output);
+            if (id == "" || AudioApi.IsActive(id)) return false;
+            string found = AudioApi.FindActiveOutputByName(cfg.NameOf(output));
+            Output other = output == Output.Speakers ? Output.Headset : Output.Speakers;
+            if (found == null || AudioDevice.SameId(found, id) || AudioDevice.SameId(found, cfg.IdOf(other))) return false;
+            Log.Write(string.Format("{0} : « {1} » retrouvé sous un nouvel identifiant ({2} -> {3})",
+                Texts.Label(output), cfg.NameOf(output), id, found));
+            cfg.SetId(output, found);
+            SaveConfig();
+            return true;
+        }
+
+        bool RepairDevices()
+        {
+            bool speakers = RepairDevice(Output.Speakers);
+            bool headset = RepairDevice(Output.Headset);
+            return speakers || headset;
+        }
+
         void SwitchTo(Output target)
         {
             if (!cfg.IsComplete) { ShowSettings(); return; }
+            RepairDevice(target);
             string id = cfg.IdOf(target);
             string name = cfg.NameOf(target);
 
@@ -238,6 +269,8 @@ namespace AudioToggle
             string id = AudioApi.GetDefaultOutputId(ERole.eConsole);
             Output output = OutputOf(id);
             if (!force && hasState && output == lastOutput && id == lastOutputId) return;
+            // Sortie inconnue : c'est peut-être l'une des deux, revenue sous un nouvel identifiant
+            if (output == Output.Other && id != null && RepairDevices()) output = OutputOf(id);
             hasState = true;
             lastOutput = output;
             lastOutputId = id;
@@ -290,6 +323,7 @@ namespace AudioToggle
                 openSettings.Activate();
                 return;
             }
+            RepairDevices();   // pour que la fenêtre propose le bon périphérique, pas « (introuvable) »
             Config saved;
             try
             {
