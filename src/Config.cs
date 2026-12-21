@@ -16,6 +16,9 @@ namespace AudioToggle
         public bool ShowTaskbarButton = true;
         public bool AutoCheckUpdates = true;
         public string SkippedVersion = "";
+        // Remettre la sortie choisie quand Windows la change tout seul (voir TrayApp.Guard.cs)
+        public bool KeepChosenOutput = true;
+        public Output ChosenOutput = Output.Other;   // Other : aucune à garder (ou pas encore choisie)
 
         static string FilePath
         {
@@ -66,6 +69,15 @@ namespace AudioToggle
         static bool ParseBool(string v) { return v != "0"; }
         static string FormatBool(bool b) { return b ? "1" : "0"; }
 
+        static Output ParseOutput(string v)
+        {
+            if (v == "Speakers") return Output.Speakers;
+            if (v == "Headset") return Output.Headset;
+            return Output.Other;
+        }
+
+        static string FormatOutput(Output o) { return o == Output.Other ? "" : o.ToString(); }
+
         /// <summary>Lit les réglages ; en cas de problème, garde les valeurs par défaut (et le note dans le journal).</summary>
         public static Config Load()
         {
@@ -90,6 +102,8 @@ namespace AudioToggle
                         case "ShowTaskbarButton": c.ShowTaskbarButton = ParseBool(value); break;
                         case "AutoCheckUpdates": c.AutoCheckUpdates = ParseBool(value); break;
                         case "SkippedVersion": c.SkippedVersion = value; break;
+                        case "KeepChosenOutput": c.KeepChosenOutput = ParseBool(value); break;
+                        case "ChosenOutput": c.ChosenOutput = ParseOutput(value); break;
                     }
                 }
             }
@@ -115,6 +129,8 @@ namespace AudioToggle
                 "ShowTaskbarButton=" + FormatBool(ShowTaskbarButton),
                 "AutoCheckUpdates=" + FormatBool(AutoCheckUpdates),
                 "SkippedVersion=" + SkippedVersion,
+                "KeepChosenOutput=" + FormatBool(KeepChosenOutput),
+                "ChosenOutput=" + FormatOutput(ChosenOutput),
             }, Encoding.UTF8);
             if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
             else File.Move(tmp, FilePath);

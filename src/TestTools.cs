@@ -33,6 +33,8 @@ namespace AudioToggle
                 case "--list": ListDevices(); return true;
                 case "--find": FindByName(args[1]); return true;
                 case "--noop-set": ReapplyDefaults(); return true;
+                case "--guard-test": GuardTest(); return true;
+                case "--watch": Watch(args.Length > 1 ? int.Parse(args[1]) : 60); return true;
                 case "--icons": WriteIconPreview(args[1]); return true;
                 case "--ico": WriteAppIconFile(args[1]); return true;
                 case "--check-update": CheckUpdate(); return true;
@@ -75,6 +77,97 @@ namespace AudioToggle
                 string after = AudioApi.GetDefaultOutputId(role);
                 Console.WriteLine("{0}: hr=0x{1:X8} inchangé={2}", role, hr, after == id);
             }
+        }
+
+        /// <summary>
+        /// Vérifie OutputWatch (qui a changé la sortie ?) sur des situations jouées d'avance,
+        /// sans toucher au son. Code de sortie 1 en cas d'échec.
+        /// </summary>
+        static void GuardTest()
+        {
+            DateTime t = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            HashSet<string> both = Ids("ecran", "casque");
+            HashSet<string> headsetOnly = Ids("casque");
+            int failures = 0;
+            OutputWatch w;
+
+            w = new OutputWatch("ecran", both, t);
+            failures += Expect("rien ne bouge", w.Observe("ecran", both, t.AddSeconds(1.5)), DefaultChange.None);
+
+            w = new OutputWatch("ecran", both, t);
+            w.Observe("ecran", both, t.AddSeconds(1.5));
+            failures += Expect("choisie dans Windows", w.Observe("casque", both, t.AddSeconds(3)), DefaultChange.ByUser);
+
+            w = new OutputWatch("ecran", both, t);
+            failures += Expect("écran éteint", w.Observe("casque", headsetOnly, t.AddSeconds(1.5)), DefaultChange.ByWindows);
+
+            w = new OutputWatch("casque", headsetOnly, t);
+            failures += Expect("écran rallumé", w.Observe("casque", both, t.AddSeconds(1.5)), DefaultChange.None);
+            failures += Expect("Windows bascule 5 s après", w.Observe("ecran", both, t.AddSeconds(6.5)), DefaultChange.ByWindows);
+
+            w = new OutputWatch("casque", headsetOnly, t);
+            w.Observe("casque", both, t.AddSeconds(1.5));
+            w.Observe("casque", both, t.AddSeconds(9));
+            failures += Expect("changée 15 s après un branchement", w.Observe("ecran", both, t.AddSeconds(16.5)), DefaultChange.ByUser);
+
+            w = new OutputWatch("ecran", both, t);
+            failures += Expect("sortie de veille (2 h)", w.Observe("casque", both, t.AddHours(2)), DefaultChange.ByWindows);
+
+            w = new OutputWatch("ecran", both, t);
+            failures += Expect("horloge reculée", w.Observe("casque", both, t.AddMinutes(-1)), DefaultChange.ByWindows);
+
+            w = new OutputWatch("ecran", both, t);
+            failures += Expect("plus aucune sortie", w.Observe(null, Ids(), t.AddSeconds(1.5)), DefaultChange.ByWindows);
+
+            w = new OutputWatch("ecran", both, t);
+            w.NoteOwnSwitch("casque");
+            failures += Expect("bascule par AudioToggle", w.Observe("casque", both, t.AddSeconds(1.5)), DefaultChange.None);
+
+            w = new OutputWatch("ecran", both, t);
+            failures += Expect("majuscules ignorées", w.Observe("ECRAN", Ids("ECRAN", "CASQUE"), t.AddSeconds(1.5)), DefaultChange.None);
+
+            Console.WriteLine(failures == 0 ? "Tout est bon." : failures + " échec(s).");
+            Environment.ExitCode = failures == 0 ? 0 : 1;
+        }
+
+        static HashSet<string> Ids(params string[] ids)
+        {
+            return new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+        }
+
+        static int Expect(string what, DefaultChange got, DefaultChange expected)
+        {
+            Console.WriteLine("{0} {1} : {2}", got == expected ? "ok    " : "ÉCHEC ", what, got == expected ? got.ToString() : got + " au lieu de " + expected);
+            return got == expected ? 0 : 1;
+        }
+
+        /// <summary>
+        /// Affiche en direct, pendant ce nombre de secondes, les sorties branchées ou débranchées
+        /// et qui change la sortie par défaut (comme AudioToggle le voit), sans rien changer.
+        /// </summary>
+        static void Watch(int seconds)
+        {
+            var w = new OutputWatch(AudioApi.GetDefaultOutputId(ERole.eConsole), AudioApi.GetActiveOutputIds() ?? Ids(), DateTime.UtcNow);
+            Console.WriteLine("{0:HH:mm:ss}  sortie par défaut : {1}", DateTime.Now, DeviceLabel(w.DefaultId));
+            DateTime end = DateTime.UtcNow.AddSeconds(seconds);
+            while (DateTime.UtcNow < end)
+            {
+                Thread.Sleep(Timings.StatePollInterval);
+                string current = AudioApi.GetDefaultOutputId(ERole.eConsole);
+                HashSet<string> active = AudioApi.GetActiveOutputIds();
+                if (active == null) { Console.WriteLine("Windows ne répond pas"); continue; }
+                DefaultChange change = w.Observe(current, active, DateTime.UtcNow);
+                if (w.DevicesChanged)
+                    Console.WriteLine("{0:HH:mm:ss}  sorties branchées : {1}", DateTime.Now, string.Join(", ", new List<string>(active).ConvertAll(DeviceLabel)));
+                if (change != DefaultChange.None)
+                    Console.WriteLine("{0:HH:mm:ss}  sortie par défaut -> {1} ({2})", DateTime.Now, DeviceLabel(current),
+                        change == DefaultChange.ByWindows ? "par Windows : AudioToggle remettrait la sortie choisie" : "par l'utilisateur : elle devient la sortie choisie");
+            }
+        }
+
+        static string DeviceLabel(string id)
+        {
+            return id == null ? "(aucune)" : AudioApi.GetDeviceName(id) ?? id;
         }
 
         /// <summary>Interroge GitHub et affiche la dernière release.</summary>

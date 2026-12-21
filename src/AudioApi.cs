@@ -29,8 +29,9 @@ namespace AudioToggle
     /// Accès aux sorties audio de Windows.
     ///
     /// Règle des erreurs :
-    /// - les lectures ponctuelles (GetDefaultOutputId, GetDeviceName, IsActive, FindActiveOutputByName) ne lèvent jamais
-    ///   d'exception : elles renvoient null ou false si Windows ne répond pas ;
+    /// - les lectures ponctuelles (GetDefaultOutputId, GetActiveOutputIds, GetDeviceName, IsActive,
+    ///   FindActiveOutputByName) ne lèvent jamais d'exception : elles renvoient null ou false si
+    ///   Windows ne répond pas ;
     /// - GetOutputDevices et SetDefaultOutput lèvent une exception en cas d'échec, pour que
     ///   l'appelant puisse l'afficher.
     /// </summary>
@@ -109,6 +110,44 @@ namespace AudioToggle
                     finally { Com.Release(device); }
                 }
                 finally { Com.Release(enumerator); }
+            }
+            catch (Exception) { return null; }   // lecture : jamais d'exception (voir la règle)
+        }
+
+        /// <summary>
+        /// Ids des sorties branchées, ou null (Windows ne répond pas). Lecture rapide, sans les
+        /// noms : faite à chaque passage du minuteur.
+        /// </summary>
+        public static HashSet<string> GetActiveOutputIds()
+        {
+            try
+            {
+                var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                IMMDeviceEnumerator enumerator = CreateEnumerator();
+                IMMDeviceCollection collection = null;
+                try
+                {
+                    int count;
+                    if (enumerator.EnumAudioEndpoints(EDataFlow.eRender, CoreAudio.DEVICE_STATE_ACTIVE, out collection) != CoreAudio.S_OK
+                        || collection.GetCount(out count) != CoreAudio.S_OK) return null;
+                    for (int i = 0; i < count; i++)
+                    {
+                        IMMDevice device;
+                        if (collection.Item(i, out device) != CoreAudio.S_OK) continue;
+                        try
+                        {
+                            string id;
+                            if (device.GetId(out id) == CoreAudio.S_OK) ids.Add(id);
+                        }
+                        finally { Com.Release(device); }
+                    }
+                }
+                finally
+                {
+                    Com.Release(collection);
+                    Com.Release(enumerator);
+                }
+                return ids;
             }
             catch (Exception) { return null; }   // lecture : jamais d'exception (voir la règle)
         }

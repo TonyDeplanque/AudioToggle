@@ -17,6 +17,7 @@ namespace AudioToggle
         readonly ComboBox cbSpeakers = new ComboBox();
         readonly ComboBox cbHeadset = new ComboBox();
         readonly CheckBox chkCommunications;
+        readonly CheckBox chkKeep;
         readonly CheckBox chkNotify;
         readonly CheckBox chkAutoStart;
 
@@ -42,6 +43,7 @@ namespace AudioToggle
             Root.Controls.Add(cbHeadset);
 
             chkCommunications = AddCheckBox("Basculer aussi la sortie « communications » (Discord, Teams…)", cfg.IncludeCommunications, new Padding(0, gap / 2, 0, 2));
+            chkKeep = AddCheckBox("Remettre la sortie choisie si Windows en change tout seul", cfg.KeepChosenOutput, new Padding(0, 2, 0, 2));
             chkNotify = AddCheckBox("Afficher une notification à chaque bascule", cfg.ShowNotifications, new Padding(0, 2, 0, 2));
             chkAutoStart = AddCheckBox("Lancer AudioToggle au démarrage de Windows", AutoStart.IsEnabled, new Padding(0, 2, 0, 0));
 
@@ -153,6 +155,7 @@ namespace AudioToggle
             draft.HeadsetId = headset.Id;
             draft.HeadsetName = headset.Name;
             draft.IncludeCommunications = chkCommunications.Checked;
+            draft.KeepChosenOutput = chkKeep.Checked;
             draft.ShowNotifications = chkNotify.Checked;
             try { draft.Save(); }
             catch (Exception ex)

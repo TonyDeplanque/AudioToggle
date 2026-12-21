@@ -19,7 +19,7 @@ namespace AudioToggle
         // ---- Interface ----
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        ToolStripMenuItem miSpeakers, miHeadset, miNotify, miTaskbar, miAutoStart, miAutoUpdate;
+        ToolStripMenuItem miSpeakers, miHeadset, miKeep, miNotify, miTaskbar, miAutoStart, miAutoUpdate;
         TaskbarButton taskbarButton;
         SettingsForm openSettings;
         Dictionary<Output, IconSet> icons;
@@ -51,6 +51,7 @@ namespace AudioToggle
             tray.Visible = true;
             if (cfg.ShowTaskbarButton) CreateTaskbarButton();
 
+            StartGuard();
             StartStatePolling();
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             // Relancer l'exe pendant qu'il tourne (icône épinglée, menu du bouton…) envoie une commande à cette instance
@@ -103,6 +104,10 @@ namespace AudioToggle
         {
             miSpeakers = new ToolStripMenuItem(Texts.Speakers, null, (s, e) => SwitchTo(Output.Speakers));
             miHeadset = new ToolStripMenuItem(Texts.Headset, null, (s, e) => SwitchTo(Output.Headset));
+            miKeep = new ToolStripMenuItem("Remettre la sortie si Windows la change", null, (s, e) => ToggleKeepChosenOutput())
+            {
+                ToolTipText = "Quand une sortie disparaît (écran en veille…), Windows envoie le son ailleurs.\nAudioToggle la remet dès qu'elle revient.",
+            };
             miNotify = new ToolStripMenuItem("Notification à chaque bascule", null, (s, e) => ToggleNotifications());
             miTaskbar = new ToolStripMenuItem("Bouton dans la barre des tâches", null, (s, e) => ToggleTaskbarButton());
             miAutoStart = new ToolStripMenuItem(Texts.StartWithWindows, null, (s, e) => ToggleAutoStart());
@@ -112,6 +117,7 @@ namespace AudioToggle
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem(Texts.ChooseDevices, null, (s, e) => ShowSettings()));
             menu.Items.Add(new ToolStripMenuItem(Texts.WindowsSoundSettings, null, (s, e) => OpenWindowsSoundSettings()));
+            menu.Items.Add(miKeep);
             menu.Items.Add(miNotify);
             menu.Items.Add(miTaskbar);
             menu.Items.Add(miAutoStart);
@@ -119,6 +125,7 @@ namespace AudioToggle
             menu.Items.Add(BuildUpdatesMenu());
             menu.Items.Add(new ToolStripMenuItem("Quitter", null, (s, e) => ExitThread()));
             menu.Opening += (s, e) => UpdateMenu();
+            menu.ShowItemToolTips = true;
 
             tray.ContextMenuStrip = menu;
             tray.MouseClick += OnTrayClick;
@@ -146,7 +153,11 @@ namespace AudioToggle
                     iconsDirty = false;
                     RebuildIcons();
                 }
-                else UpdateState(false);
+                else
+                {
+                    GuardOutput();
+                    UpdateState(false);
+                }
             };
             statePollTimer.Start();
         }
@@ -203,6 +214,14 @@ namespace AudioToggle
             return Output.Other;
         }
 
+        /// <summary>Comme OutputOf ; une sortie inconnue est peut-être l'une des deux, revenue sous un nouvel identifiant.</summary>
+        Output OutputOfRepaired(string id)
+        {
+            Output output = OutputOf(id);
+            if (output == Output.Other && id != null && RepairDevices()) output = OutputOf(id);
+            return output;
+        }
+
         void Toggle()
         {
             if (!cfg.IsComplete) { ShowSettings(); return; }
@@ -256,6 +275,7 @@ namespace AudioToggle
             try
             {
                 AudioApi.SetDefaultOutput(id, cfg.IncludeCommunications);
+                RememberChoice(target);
                 if (cfg.ShowNotifications) Toast.Show(Texts.Label(target), name, target, Timings.ToastSwitch);
             }
             catch (Exception ex) { ShowError("Impossible de changer la sortie audio", ex); }
@@ -269,8 +289,7 @@ namespace AudioToggle
             string id = AudioApi.GetDefaultOutputId(ERole.eConsole);
             Output output = OutputOf(id);
             if (!force && hasState && output == lastOutput && id == lastOutputId) return;
-            // Sortie inconnue : c'est peut-être l'une des deux, revenue sous un nouvel identifiant
-            if (output == Output.Other && id != null && RepairDevices()) output = OutputOf(id);
+            if (output == Output.Other) output = OutputOfRepaired(id);
             hasState = true;
             lastOutput = output;
             lastOutputId = id;
@@ -310,6 +329,7 @@ namespace AudioToggle
             miHeadset.Checked = hasState && lastOutput == Output.Headset;
             miSpeakers.Enabled = cfg.IsComplete;
             miHeadset.Enabled = cfg.IsComplete;
+            miKeep.Checked = cfg.KeepChosenOutput;
             miAutoStart.Checked = AutoStart.IsEnabled;
             miNotify.Checked = cfg.ShowNotifications;
             miTaskbar.Checked = cfg.ShowTaskbarButton;
@@ -336,7 +356,11 @@ namespace AudioToggle
             finally { openSettings = null; }
 
             if (exited) return;   // AudioToggle a été quitté pendant que la fenêtre était ouverte
-            if (saved != null) cfg = saved;
+            if (saved != null)
+            {
+                cfg = saved;
+                ResetGuard();   // les sorties ont pu changer : on garde celle qui joue maintenant
+            }
             UpdateState(true);
             UpdateJumpList();
         }

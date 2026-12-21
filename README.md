@@ -7,6 +7,11 @@ les **haut-parleurs** et le **casque**.
 - **Bouton dans la barre des tâches** : clic = bascule ; une pastille montre la sortie active ;
   le clic droit propose les mêmes commandes.
 - Une petite fenêtre confirme chaque bascule.
+- **Sortie gardée** : quand une sortie disparaît (écran éteint ou en veille, PC en veille…),
+  Windows envoie le son ailleurs et ne le remet pas toujours dessus quand elle revient.
+  AudioToggle remet la sortie choisie dès qu'elle est de nouveau branchée. Une sortie choisie
+  dans les paramètres de Windows est respectée. Option *Remettre la sortie si Windows la change*
+  (menu et fenêtre de réglages).
 - **Mises à jour** : AudioToggle vérifie chaque jour s'il existe une nouvelle version sur GitHub
   et propose de l'installer (menu *Mises à jour*). L'installateur téléchargé est vérifié avec
   l'empreinte SHA-256 fournie par GitHub ; sans empreinte, la mise à jour est refusée.
@@ -33,6 +38,8 @@ Rien à installer : `build.cmd` utilise le compilateur C# fourni avec Windows
 ```
 AudioToggleTest.exe --list                 sorties audio et sortie par défaut
 AudioToggleTest.exe --find "Nom"           sortie branchée qui porte ce nom
+AudioToggleTest.exe --guard-test           « qui a changé la sortie ? » sur des cas joués d'avance
+AudioToggleTest.exe --watch 300            en direct pendant 5 min : qui change la sortie (sans rien toucher)
 AudioToggleTest.exe --check-update         dernière release sur GitHub
 AudioToggleTest.exe --form reglages.png    rendu de la fenêtre de réglages
 AudioToggleTest.exe --ico AudioToggle.ico  régénère l'icône de l'app
@@ -54,6 +61,7 @@ compile l'app, fabrique l'installateur avec [Inno Setup](https://jrsoftware.org/
 |---|---|
 | `src\Program.cs` | point d'entrée |
 | `src\TrayApp.cs`, `src\TrayApp.Updates.cs` | cœur de l'app : icône, menu, bascule, mises à jour |
+| `src\TrayApp.Guard.cs`, `src\OutputWatch.cs` | sortie gardée : remet la sortie choisie quand Windows la change tout seul |
 | `src\AudioApi.cs`, `src\CoreAudioInterop.cs` | sorties audio de Windows |
 | `src\Config.cs`, `src\AutoStart.cs` | réglages, lancement au démarrage |
 | `src\CommandChannel.cs` | commandes (`--headset`, `--quit`…) transmises à l'instance en cours |
@@ -71,5 +79,5 @@ compile l'app, fabrique l'installateur avec [Inno Setup](https://jrsoftware.org/
 | `release.cmd` | publie une nouvelle version |
 | `.github/workflows/release.yml` | fabrication et publication automatiques sur GitHub |
 
-Réglages de l'app : `%APPDATA%\AudioToggle\config.ini`. Journal (erreurs, mises à jour) :
+Réglages de l'app : `%APPDATA%\AudioToggle\config.ini`. Journal (erreurs, mises à jour, sorties remises) :
 `%APPDATA%\AudioToggle\AudioToggle.log`.

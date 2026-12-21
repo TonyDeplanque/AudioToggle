@@ -8,6 +8,12 @@ namespace AudioToggle
         // Suivi des changements de sortie faits ailleurs (paramètres de Windows, branchement…)
         public const int StatePollInterval = 1500;
 
+        // Sortie gardée (OutputWatch) : un changement de sortie par défaut dans les 10 s qui
+        // suivent un branchement, un débranchement ou une sortie de veille vient de Windows.
+        public static readonly TimeSpan WindowsSwitchDelay = TimeSpan.FromSeconds(10);
+        // Plus de 10 s entre deux passages du minuteur (prévu toutes les 1,5 s) : le PC était en veille.
+        public static readonly TimeSpan SleepGap = TimeSpan.FromSeconds(10);
+
         // Mises à jour : première vérification peu après le démarrage (le réseau n'est pas
         // toujours prêt à l'ouverture de session), puis le minuteur repasse toutes les 30 min
         // et vérifie si la dernière vérification réussie date de plus de 24 h.
